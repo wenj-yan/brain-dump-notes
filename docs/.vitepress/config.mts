@@ -85,7 +85,7 @@ export default defineConfig({
       ],
     },
     search: { provider: 'local' },
-    outline: { level: [2, 3], label: '本页目录' },
+    outline: { level: [2, 4], label: '本页目录' },
     editLink: {
       pattern: 'https://github.com/wenj-yan/brain-dump-notes/edit/main/docs/:path',
       text: '在 GitHub 上编辑此页',
