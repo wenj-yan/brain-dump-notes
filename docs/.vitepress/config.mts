@@ -42,6 +42,13 @@ export default defineConfig({
           ],
         },
         {
+          text: '模型架构',
+          collapsed: false,
+          items: [
+            { text: 'Qwen4-35B-A3B 架构解析', link: '/notes/model/qwen4' },
+          ],
+        },
+        {
           text: '算子设计',
           collapsed: false,
           items: [

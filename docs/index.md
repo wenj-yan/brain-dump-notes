@@ -13,6 +13,10 @@ import { data } from './recent.data'
 
 这里是我的学习笔记，按主题分类整理，持续更新中。
 
+## 模型架构
+
+- [Qwen4-35B-A3B 架构解析](/notes/model/qwen4)
+
 ## 算子设计
 
 ### CUDA
