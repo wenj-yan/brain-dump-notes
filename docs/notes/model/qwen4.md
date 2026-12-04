@@ -340,9 +340,9 @@ Qwen4 的设计是在此基础上探索一种更大的信息保存空间和更�
 MoE 可以分为两条路径：路由专家路径（Routed Experts）和共享专家路径（Shared Expert）。两条路径的计算结果最终相加。
 
 每个专家的参数量为：
-$$
- 3\times2048\times512=3,145,728 
-$$
+
+3 × 2048 × 512 = 3,145,728
+
 256个路由专家的总参数量约为：805M(256个专家)
 
 单 Token 激活的专家参数:25M(8个专家，不含共享专家)
@@ -379,13 +379,13 @@ Gated DeltaNet 的核心思想是通过递归状态保存和更新历史信息�
 怎么理解？
 
 普通 Attention 的核心计算为：
-$$
- Y=(QK^T)V 
-$$
+
+Y = (QK<sup>T</sup>)V
+
 根据矩阵乘法结合律：
-$$
- (QK^T)V=Q(K^TV) 
-$$
+
+(QK<sup>T</sup>)V = Q(K<sup>T</sup>V)
+
 这两个计算顺序，在不考虑 Softmax 的情况下，数学结果是相同的。
 
 但是中间矩阵的大小却完全不同。
@@ -397,17 +397,17 @@ $$
 其实基本思想就是这样，KV为状态，进行更新和保存，这样中间信息就很少，然后用Q去读取信息。
 
 线性注意力可以维护一个状态矩阵：
-$$
- S_t=\sum_{i=1}^{t}k_iv_i^T 
-$$
+
+S<sub>t</sub> = ∑<sub>i = 1</sub><sup>t</sup> k<sub>i</sub>v<sub>i</sub><sup>T</sup>
+
 每个新 Token 到来时，不需要重新计算全部历史信息，只需要：
-$$
- S_t=S_{t-1}+k_tv_t^T 
-$$
+
+S<sub>t</sub> = S<sub>t−1</sub> + k<sub>t</sub>v<sub>t</sub><sup>T</sup>
+
 然后使用 Query 从这个矩阵读取信息：
-$$
- o_t=S_t^Tq_t 
-$$
+
+o<sub>t</sub> = S<sub>t</sub><sup>T</sup>q<sub>t</sub>
+
 ![image-20261204225051844](./assets/image-20261204225051844.png)
 
 不论输入100个 Token，还是100000个 Token，State Matrix 的尺寸都不会随着序列长度扩大。
@@ -599,11 +599,7 @@ ngram_size = 3(树的深度)
 heads_per_ngram = 2（树的孩子节点个数）
 ```
 
-那么一共有：
-$$
- (3-1)\times2=4 
-$$
-个 N-gram Head。
+那么一共有 (3 − 1) × 2 = 4 个 N-gram Head。
 
 **为什么要寻找素数？**
 
