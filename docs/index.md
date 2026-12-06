@@ -48,6 +48,10 @@ import { data } from './recent.data'
 
 ## paper read
 
+## profiling
+
+- [计算性能分析](/notes/profiling/compute-performance-analysis)
+
 ## 最近更新
 
 <PostList :posts="data" compact />

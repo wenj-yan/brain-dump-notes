@@ -12,6 +12,13 @@ export default defineConfig({
     sidebar: {
       '/': [
         {
+          text: 'profiling',
+          collapsed: false,
+          items: [
+            { text: '计算性能分析', link: '/notes/profiling/compute-performance-analysis' },
+          ],
+        },
+        {
           text: 'paper read',
           items: [],
         },
