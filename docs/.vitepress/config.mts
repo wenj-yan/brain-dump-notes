@@ -89,6 +89,19 @@ export default defineConfig({
             },
           ],
         },
+        {
+          text: '踩坑记录',
+          collapsed: false,
+          items: [
+            {
+              text: '量化',
+              collapsed: false,
+              items: [
+                { text: '量化校准数据集怎么影响模型计算的', link: '/notes/troubleshooting/quant/multimodal-quantization-calibration' },
+              ],
+            },
+          ],
+        },
       ],
     },
     search: { provider: 'local' },

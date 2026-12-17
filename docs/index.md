@@ -52,6 +52,12 @@ import { data } from './recent.data'
 
 - [计算性能分析](/notes/profiling/compute-performance-analysis)
 
+## 踩坑记录
+
+### 量化
+
+- [量化校准数据集怎么影响模型计算的](/notes/troubleshooting/quant/multimodal-quantization-calibration)
+
 ## 最近更新
 
 <PostList :posts="data" compact />
