@@ -1,4 +1,4 @@
-import { execSync } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import { statSync } from 'node:fs'
 
 /** 数据加载器里每条原始记录的最小结构 */
@@ -20,16 +20,17 @@ export interface Post {
 
 /** 页面 URL 转源文件相对路径：/blog/hello.html -> docs/blog/hello.md */
 export function sourceFile(url: string): string {
-  const clean = url.replace(/\.html$/, '')
+  const clean = decodeURIComponent(url).replace(/\.html$/, '')
   return `docs${clean.endsWith('/') ? `${clean}index` : clean}.md`
 }
 
-/** 取文件的最后一次提交日期，拿不到就返回空串 */
+/** 取文件的首次提交日期，拿不到就返回空串 */
 function gitDate(file: string): string {
   try {
-    return execSync(`git log -1 --format=%cI --follow -- "${file}"`, { encoding: 'utf-8' })
-      .trim()
-      .slice(0, 10)
+    const dates = execFileSync('git', [
+      'log', '--follow', '--diff-filter=A', '--format=%cs', '--', file,
+    ], { encoding: 'utf-8' })
+    return dates.trim().split('\n').pop() ?? ''
   } catch {
     return ''
   }
@@ -52,8 +53,8 @@ function normalizeDate(value: unknown): string {
 }
 
 /** 从正文里抽一段纯文本摘要（跳过标题、代码块、HTML 标签行） */
-function excerpt(src: string, limit = 88): string {
-  const lines = src.replace(/^---[\s\S]*?\n---\n/, '').split('\n')
+function excerpt(src: string, limit = 145): string {
+  const lines = src.replace(/\r/g, '').replace(/^---[\s\S]*?\n---\n/, '').split('\n')
   const picked: string[] = []
   let inCode = false
 
@@ -65,9 +66,11 @@ function excerpt(src: string, limit = 88): string {
     }
     if (inCode) continue
     if (!text) {
-      if (picked.length) break
+      if (picked.join('').length >= 75) break
       continue
     }
+    if (picked.length && /^(\*\*|[-*] |\|)/.test(text)) break
+    if (/^(作者\s|(?:项目|PR)\s*地址[：:]|!\[|[-*] |\|)/.test(text)) continue
     if (text.startsWith('#') || text.startsWith('<') || text.startsWith(':::')) continue
     picked.push(text)
     if (picked.join(' ').length >= limit) break
@@ -75,12 +78,15 @@ function excerpt(src: string, limit = 88): string {
 
   const text = picked
     .join(' ')
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\[(.+?)\]\([^)]+\)/g, (_, label) => label.length > 80 ? '' : label)
     .replace(/`([^`]*)`/g, '$1')
-    .replace(/[*_>#]/g, '')
+    .replace(/[*_>]/g, '')
     .trim()
 
-  return text.length > limit ? `${text.slice(0, limit)}…` : text
+  if (text.length <= limit) return text
+  const preview = text.slice(0, limit)
+  const end = preview.lastIndexOf('。')
+  return end >= limit / 2 ? preview.slice(0, end + 1) : `${preview}…`
 }
 
 /** 把一条原始记录转成卡片数据 */

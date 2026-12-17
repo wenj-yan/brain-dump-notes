@@ -4,11 +4,11 @@ const base = '/brain-dump-notes/'
 
 export default defineConfig({
   title: 'Brain Dump Notes',
-  description: '学习笔记目录',
+  description: '学习笔记',
   base,
   lastUpdated: true,
   themeConfig: {
-    nav: [{ text: '笔记目录', link: '/' }],
+    nav: [{ text: '首页', link: '/' }],
     sidebar: {
       '/': [
         {
