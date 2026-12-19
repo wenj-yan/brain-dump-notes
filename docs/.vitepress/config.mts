@@ -1,8 +1,9 @@
 import { defineConfig } from 'vitepress'
+import { withMermaid } from 'vitepress-plugin-mermaid'
 
 const base = '/brain-dump-notes/'
 
-export default defineConfig({
+export default withMermaid(defineConfig({
   title: 'Brain Dump Notes',
   description: '学习笔记',
   base,
@@ -100,6 +101,13 @@ export default defineConfig({
                 { text: '量化校准数据集怎么影响模型计算的', link: '/notes/troubleshooting/quant/multimodal-quantization-calibration' },
               ],
             },
+            {
+              text: 'CANN',
+              collapsed: false,
+              items: [
+                { text: 'TileLang 与 CANN TVM 冲突问题踩坑', link: '/notes/troubleshooting/cann/tvm-conflict' },
+              ],
+            },
           ],
         },
       ],
@@ -116,4 +124,4 @@ export default defineConfig({
       { icon: 'github', link: 'https://github.com/wenj-yan/brain-dump-notes' },
     ],
   },
-})
+}))
