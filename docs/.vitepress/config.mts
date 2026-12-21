@@ -74,6 +74,13 @@ export default withMermaid(defineConfig({
               items: [
                 { text: '[CANN]AscendC算子开发全流程记录', link: '/notes/operator/cann/AscendC' },
               ]
+            },
+            {
+              text: 'TileLang',
+              collapsed: false,
+              items: [
+                { text: 'Gated DeltaNet Decode 算子解析', link: '/notes/operator/tilelang/fused_recurrent_gated_delta_rule' },
+              ]
             }
           ],
         },
