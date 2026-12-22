@@ -4,4 +4,4 @@
 
 ## 笔记公式
 
-本站的 VitePress 配置未启用 LaTeX 数学渲染。新建或导入笔记时，将 `$...$`、`$$...$$` 等 LaTeX 公式转换为可直接显示的 Markdown 文本。运算符使用 `×`、`−`、`∑` 等 Unicode 字符，上下标使用 `<sup>` 和 `<sub>`，例如 `S<sub>t</sub>` 和 `K<sup>T</sup>`。独立公式前后各留一个空行，并在构建后的页面中检查显示效果。
+本站的 VitePress 配置已通过 `markdown-it-mathjax3` 启用 LaTeX 数学渲染（`markdown: { math: true }`）。新建或导入笔记时，直接保留 `$...$`、`$$...$$` 等 LaTeX 公式即可。独立公式前后各留一个空行，并在构建后的页面中检查显示效果。

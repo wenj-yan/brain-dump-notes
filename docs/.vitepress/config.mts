@@ -8,6 +8,7 @@ export default withMermaid(defineConfig({
   description: '学习笔记',
   base,
   lastUpdated: true,
+  markdown: { math: true },
   themeConfig: {
     nav: [{ text: '首页', link: '/' }],
     sidebar: {

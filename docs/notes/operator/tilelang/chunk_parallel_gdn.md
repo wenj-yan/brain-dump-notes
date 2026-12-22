@@ -15,27 +15,27 @@ author: wenj-yan
 
 ### 1.1 GDN原本是怎么算的
 
-在传统 Softmax Attention 中，每个新 Token 都要和历史所有 Token 的 K, V 做点积，KV Cache 随长度线性增长。
+在传统 Softmax Attention 中，每个新 Token 都要和历史所有 Token 的 $K, V$ 做点积，KV Cache 随长度线性增长。
 
-而在 **Gated DeltaNet（GDN）** 中，历史记忆被压缩进一个固定大小的二维矩阵 **状态 S<sub>t</sub> ∈ ℝ<sup>d<sub>k</sub> × d<sub>v</sub></sup>** 中。这个概念在我之前的笔记中也反复强调过了，可以把 S<sub>t</sub> 想象成一本“键值联想笔记本”：输入一个键 k，查表 k<sup>T</sup>S 就能读出对应的值 v。
+而在 **Gated DeltaNet（GDN）** 中，历史记忆被压缩进一个固定大小的二维矩阵 **状态 $S_t \in \mathbb{R}^{d_k \times d_v}$** 中。这个概念在我之前的笔记中也反复强调过了，可以把 $S_t$ 想象成一本“键值联想笔记本”：输入一个键 $k$，查表 $k^T S$ 就能读出对应的值 $v$。
 
-每来一个新 Token t（带有 q<sub>t</sub>, k<sub>t</sub>, v<sub>t</sub>，衰减门控对数 g<sub>t</sub> ≤ 0，学习率/写入强度 β<sub>t</sub>），GDN 只做三步非常符合直觉的操作（这就是 **Delta Rule**）：
+每来一个新 Token $t$（带有 $q_t, k_t, v_t$，衰减门控对数 $g_t \le 0$，学习率/写入强度 $\beta_t$），GDN 只做三步非常符合直觉的操作（这就是 **Delta Rule**）：
 
-1. **遗忘（Decay）**：把旧笔记整体按比例 e<sup>g<sub>t</sub></sup> ∈ (0, 1] 变淡，得到 S<sub>decayed</sub> = e<sup>g<sub>t</sub></sup>S<sub>t−1</sub>。
+1. **遗忘（Decay）**：把旧笔记整体按比例 $e^{g_t} \in (0, 1]$ 变淡，得到 $S_{\text{decayed}} = e^{g_t} S_{t-1}$。
 
 2. **纠错写入（Delta Update）**：
 
-   - 先拿当前的键 k<sub>t</sub> 去查一下旧笔记，看看笔记里现在存的值是什么：v̂<sub>t</sub><sup>T</sup> = k<sub>t</sub><sup>T</sup>S<sub>decayed</sub>。
+   - 先拿当前的键 $k_t$ 去查一下旧笔记，看看笔记里现在存的值是什么：$\hat{v}_t^T = k_t^T S_{\text{decayed}}$。
 
-   - 计算“真实值 v<sub>t</sub>”和“笔记旧值 v̂<sub>t</sub>”的**差值（Delta / 误差）**：v<sub>t</sub><sup>T</sup> − k<sub>t</sub><sup>T</sup>S<sub>decayed</sub>。
+   - 计算“真实值 $v_t$”和“笔记旧值 $\hat{v}_t$”的**差值（Delta / 误差）**：$v_t^T - k_t^T S_{\text{decayed}}$。
 
-   - 按步长 β<sub>t</sub> 把这个差值写回笔记：
+   - 按步长 $\beta_t$ 把这个差值写回笔记：
 
-     S<sub>t</sub> = e<sup>g<sub>t</sub></sup>S<sub>t−1</sub> + β<sub>t</sub>k<sub>t</sub>(v<sub>t</sub><sup>T</sup> − k<sub>t</sub><sup>T</sup>(e<sup>g<sub>t</sub></sup>S<sub>t−1</sub>))
+     $$S_t = e^{g_t} S_{t-1} + \beta_t k_t \left( v_t^T - k_t^T (e^{g_t} S_{t-1}) \right)$$
 
-3. **查询输出（Query）**：用 q<sub>t</sub> 去查更新后的笔记，得到当前 Token 的输出：
+3. **查询输出（Query）**：用 $q_t$ 去查更新后的笔记，得到当前 Token 的输出：
 
-   o<sub>t</sub><sup>T</sup> = q<sub>t</sub><sup>T</sup>S<sub>t</sub>
+   $$o_t^T = q_t^T S_t$$
 
 #### 串行递推伪代码
 
@@ -51,91 +51,82 @@ for t in range(T):                                    # 必须严格按时间串
 
 #### 为什么在 Prefill 阶段绝不能直接跑这段串行代码？
 
-假设输入序列长度 T = 2048：
+假设输入序列长度 $T = 2048$：
 
-- **数据强依赖**：算 S<sub>t</sub> 必须等 S<sub>t−1</sub> 算完，2048 步只能排队执行，无法并行。
-- **算力严重浪费**：每步都是“向量 × 矩阵”，搬运整个 S 矩阵的显存带宽开销极大，但计算量极小（Arithmetic Intensity 极低）。昇腾 NPU 上最猛的矩阵引擎 **Cube 核** 几乎完全闲置！
+- **数据强依赖**：算 $S_t$ 必须等 $S_{t-1}$ 算完，2048 步只能排队执行，无法并行。
+- **算力严重浪费**：每步都是“向量 $\times$ 矩阵”，搬运整个 $S$ 矩阵的显存带宽开销极大，但计算量极小（Arithmetic Intensity 极低）。昇腾 NPU 上最猛的矩阵引擎 **Cube 核** 几乎完全闲置！
 
 ### 1.2 如何改写成矩阵乘法？
 
-我们把长序列切成若干个长度为 C = 64 的块（Chunk）。**块与块之间**依然串行传递状态 S，但在**单个 Chunk（下标 0, 1, …, 63）内部**，我们把递推公式彻底展开！
+我们把长序列切成若干个长度为 $C = 64$ 的块（Chunk）。**块与块之间**依然串行传递状态 $S$，但在**单个 Chunk（下标 $0, 1, \dots, 63$）内部**，我们把递推公式彻底展开！
 
-#### 第一步：定义一个关键中间变量 v<sub>new, i</sub>
+#### 第一步：定义一个关键中间变量 $v_{\text{new}, i}$
 
-回顾上面的第 3 步和第 4 步，把每一步实际写入状态矩阵的“纠错向量”记作 v<sub>new, i</sub>：
+回顾上面的第 3 步和第 4 步，把每一步实际写入状态矩阵的“纠错向量”记作 $v_{\text{new}, i}$：
 
-v<sub>new, i</sub><sup>T</sup> ≜ β<sub>i</sub>(v<sub>i</sub><sup>T</sup> − k<sub>i</sub><sup>T</sup>(e<sup>g<sub>i</sub></sup>S<sub>i−1</sub>))
+$$v_{\text{new}, i}^T \triangleq \beta_i \left( v_i^T - k_i^T (e^{g_i} S_{i-1}) \right)$$
 
 这样状态递推式就变得极其干净：
 
-S<sub>i</sub> = e<sup>g<sub>i</sub></sup>S<sub>i−1</sub> + k<sub>i</sub>v<sub>new, i</sub><sup>T</sup>
+$$S_i = e^{g_i} S_{i-1} + k_i v_{\text{new}, i}^T$$
 
-#### 第二步：把 S<sub>i</sub> 一路展开到块入口状态 S<sub>prev</sub>
+#### 第二步：把 $S_i$ 一路展开到块入口状态 $S_{\text{prev}}$
 
 定义块内**前缀累积衰减和**：
 
-G<sub>r</sub> = ∑<sub>s=0</sub><sup>r</sup> g<sub>s</sub>
+$$G_r = \sum_{s=0}^{r} g_s$$
 
-那么从第 j 步衰减到第 i 步（i ≥ j）的累计衰减系数就是 e<sup>G<sub>i</sub> − G<sub>j</sub></sup>，从块入口 S<sub>prev</sub> 衰减到第 i 步的系数就是 e<sup>G<sub>i</sub></sup>。把 S<sub>i</sub> = e<sup>g<sub>i</sub></sup>S<sub>i−1</sub> + k<sub>i</sub>v<sub>new, i</sub><sup>T</sup> 不断往前展开，就能得到任意一步 i 的闭合公式：
+那么从第 $j$ 步衰减到第 $i$ 步（$i \ge j$）的累计衰减系数就是 $e^{G_i - G_j}$，从块入口 $S_{\text{prev}}$ 衰减到第 $i$ 步的系数就是 $e^{G_i}$。把 $S_i = e^{g_i} S_{i-1} + k_i v_{\text{new}, i}^T$ 不断往前展开，就能得到任意一步 $i$ 的闭合公式：
 
-S<sub>i</sub> = e<sup>G<sub>i</sub></sup>S<sub>prev</sub> + ∑<sub>j=0</sub><sup>i</sup> e<sup>G<sub>i</sub> − G<sub>j</sub></sup>k<sub>j</sub>v<sub>new, j</sub><sup>T</sup>
+$$S_i = e^{G_i} S_{\text{prev}} + \sum_{j=0}^{i} e^{G_i - G_j} k_j v_{\text{new}, j}^T$$
 
-同理，刚衰减完、还没写入第 i 步时的状态 e<sup>g<sub>i</sub></sup>S<sub>i−1</sub> 就是（只需把求和上限改为 i−1）：
+同理，刚衰减完、还没写入第 $i$ 步时的状态 $e^{g_i} S_{i-1}$ 就是（只需把求和上限改为 $i-1$）：
 
-e<sup>g<sub>i</sub></sup>S<sub>i−1</sub> = e<sup>G<sub>i</sub></sup>S<sub>prev</sub> + ∑<sub>j=0</sub><sup>i−1</sup> e<sup>G<sub>i</sub> − G<sub>j</sub></sup>k<sub>j</sub>v<sub>new, j</sub><sup>T</sup>
+$$e^{g_i} S_{i-1} = e^{G_i} S_{\text{prev}} + \sum_{j=0}^{i-1} e^{G_i - G_j} k_j v_{\text{new}, j}^T$$
 
-#### 第三步：代入 v<sub>new, i</sub> 的定义，奇迹出现了！
+#### 第三步：代入 $v_{\text{new}, i}$ 的定义，奇迹出现了！
 
-把上面 e<sup>g<sub>i</sub></sup>S<sub>i−1</sub> 的展开式代回 v<sub>new, i</sub><sup>T</sup> = β<sub>i</sub>(v<sub>i</sub><sup>T</sup> − k<sub>i</sub><sup>T</sup>(e<sup>g<sub>i</sub></sup>S<sub>i−1</sub>)) 中：
+把上面 $e^{g_i} S_{i-1}$ 的展开式代回 $v_{\text{new}, i}^T = \beta_i (v_i^T - k_i^T (e^{g_i} S_{i-1}))$ 中：
 
-v<sub>new, i</sub><sup>T</sup> = β<sub>i</sub>v<sub>i</sub><sup>T</sup> − β<sub>i</sub>e<sup>G<sub>i</sub></sup>k<sub>i</sub><sup>T</sup>S<sub>prev</sub> − ∑<sub>j=0</sub><sup>i−1</sup> L<sub>i,j</sub>v<sub>new, j</sub><sup>T</sup>
-
-其中 L<sub>i,j</sub> = β<sub>i</sub>e<sup>G<sub>i</sub> − G<sub>j</sub></sup>(k<sub>i</sub><sup>T</sup>k<sub>j</sub>)。
+$$v_{\text{new}, i}^T = \beta_i v_i^T - \beta_i e^{G_i} k_i^T S_{\text{prev}} - \sum_{j=0}^{i-1} \underbrace{\beta_i e^{G_i - G_j} (k_i^T k_j)}_{L_{i,j}} v_{\text{new}, j}^T$$
 
 把最右边的求和项**移到等号左边**：
 
-v<sub>new, i</sub><sup>T</sup> + ∑<sub>j=0</sub><sup>i−1</sup> L<sub>i,j</sub>v<sub>new, j</sub><sup>T</sup> = β<sub>i</sub>v<sub>i</sub><sup>T</sup> − (β<sub>i</sub>e<sup>G<sub>i</sub></sup>k<sub>i</sub><sup>T</sup>)S<sub>prev</sub>
+$$v_{\text{new}, i}^T + \sum_{j=0}^{i-1} L_{i,j} v_{\text{new}, j}^T = \beta_i v_i^T - (\beta_i e^{G_i} k_i^T) S_{\text{prev}}$$
 
-把 i = 0, 1, …, 63 全部堆叠成 64 行的矩阵形式！这就是大名鼎鼎的 **WY 变换 / 块内线性方程组**：
+把 $i = 0, 1, \dots, 63$ 全部堆叠成 $64$ 行的矩阵形式！这就是大名鼎鼎的 **WY 变换 / 块内线性方程组**：
 
-(I + L)V<sub>new</sub> = V<sub>scaled</sub> − K<sub>scaled</sub>S<sub>prev</sub>
+$$(I + L) V_{\text{new}} = \underbrace{(\beta V)}_{V_{\text{scaled}}} - \underbrace{(\beta e^G K)}_{K_{\text{scaled}}} S_{\text{prev}}$$
 
-其中 V<sub>scaled</sub> = βV，K<sub>scaled</sub> = βe<sup>G</sup>K，L ∈ ℝ<sup>64 × 64</sup> 是一个**严格下三角矩阵**（对角线和上三角全是 0）：
+其中 $L \in \mathbb{R}^{64 \times 64}$ 是一个**严格下三角矩阵**（对角线和上三角全是 0）：
 
-- 当 i &gt; j 时：L<sub>i,j</sub> = β<sub>i</sub>e<sup>G<sub>i</sub> − G<sub>j</sub></sup>(k<sub>i</sub><sup>T</sup>k<sub>j</sub>)
-- 当 i ≤ j 时：L<sub>i,j</sub> = 0
+$$L_{i, j} = \begin{cases} \beta_i e^{G_i - G_j} (k_i^T k_j) & \text{if } i \gt j \\ 0 & \text{if } i \le j \end{cases}$$
 
-#### 第四步：两边左乘 A<sub>inv</sub> = (I + L)<sup>−1</sup>，直接算出 V<sub>new</sub>
+#### 第四步：两边左乘 $A_{\text{inv}} = (I + L)^{-1}$，直接算出 $V_{\text{new}}$
 
-因为 I + L 是对角线全为 1 的单位下三角矩阵，它**必定可逆**！记 A<sub>inv</sub> = (I + L)<sup>−1</sup>，两边同时左乘 A<sub>inv</sub>：
+因为 $I + L$ 是对角线全为 1 的单位下三角矩阵，它**必定可逆**！记 $A_{\text{inv}} = (I + L)^{-1}$，两边同时左乘 $A_{\text{inv}}$：
 
-V<sub>new</sub> = A<sub>inv</sub>V<sub>scaled</sub> − A<sub>inv</sub>K<sub>scaled</sub>S<sub>prev</sub> = U − WS<sub>prev</sub>
+$$V_{\text{new}} = \underbrace{\left(A_{\text{inv}} V_{\text{scaled}}\right)}_{U} - \underbrace{\left(A_{\text{inv}} K_{\text{scaled}}\right)}_{W} S_{\text{prev}} = U - W S_{\text{prev}}$$
 
-其中 U = A<sub>inv</sub>V<sub>scaled</sub>，W = A<sub>inv</sub>K<sub>scaled</sub>。
-
-> 为什么拆成先算 U = A<sub>inv</sub>V<sub>scaled</sub> 和 W = A<sub>inv</sub>K<sub>scaled</sub>，再算 U − WS<sub>prev</sub>？
+> 为什么拆成先算 $U = A_{\text{inv}} V_{\text{scaled}}$ 和 $W = A_{\text{inv}} K_{\text{scaled}}$，再算 $U - W S_{\text{prev}}$？
 >
-> 这正是 **WY 表示**（来源于 Householder 变换的紧凑表示）：W 和 U 的计算**完全不依赖历史状态 S<sub>prev</sub>**，只依赖当前块内部的 K, V, g, β！这样它们可以放进大块矩阵乘里一口气算完。
+> 这正是 **WY 表示**（来源于 Householder 变换的紧凑表示）：$W$ 和 $U$ 的计算**完全不依赖历史状态 $S_{\text{prev}}$**，只依赖当前块内部的 $K, V, g, \beta$！这样它们可以放进大块矩阵乘里一口气算完。
 
-#### 第五步：拿到 V<sub>new</sub> 后，状态更新和输出也全是矩阵乘！
+#### 第五步：拿到 $V_{\text{new}}$ 后，状态更新和输出也全是矩阵乘！
 
-1. **块尾新状态 S<sub>next</sub>**（取前面闭合公式中 i = 63）：
+1. **块尾新状态 $S_{\text{next}}$**（取前面闭合公式中 $i = 63$）：
 
-   S<sub>next</sub> = e<sup>G<sub>63</sub></sup>S<sub>prev</sub> + ∑<sub>j=0</sub><sup>63</sup> K̃<sub>j</sub>v<sub>new, j</sub><sup>T</sup> = e<sup>G<sub>63</sub></sup>S<sub>prev</sub> + K̃<sup>T</sup>V<sub>new</sub>
+   $$S_{\text{next}} = e^{G_{63}} S_{\text{prev}} + \sum_{j=0}^{63} \underbrace{\left(e^{G_{63} - G_j} k_j\right)}_{\tilde{k}_j} v_{\text{new}, j}^T = e^{G_{63}} S_{\text{prev}} + \tilde{K}^T V_{\text{new}}$$
 
-   其中 K̃<sub>j</sub> = e<sup>G<sub>63</sub> − G<sub>j</sub></sup>k<sub>j</sub>。
+2. **块内全部 64 个输出 $O$**（取 $o_i^T = q_i^T S_i$）：
 
-2. **块内全部 64 个输出 O**（取 o<sub>i</sub><sup>T</sup> = q<sub>i</sub><sup>T</sup>S<sub>i</sub>）：
-
-   o<sub>i</sub><sup>T</sup> = e<sup>G<sub>i</sub></sup>(q<sub>i</sub><sup>T</sup>S<sub>prev</sub>) + ∑<sub>j=0</sub><sup>i</sup> [A<sub>qk</sub>]<sub>i,j</sub>v<sub>new, j</sub><sup>T</sup>
-
-   其中 [A<sub>qk</sub>]<sub>i,j</sub> = e<sup>G<sub>i</sub> − G<sub>j</sub></sup>(q<sub>i</sub><sup>T</sup>k<sub>j</sub>)。
+   $$o_i^T = e^{G_i} (q_i^T S_{\text{prev}}) + \sum_{j=0}^{i} \underbrace{e^{G_i - G_j} (q_i^T k_j)}_{[A_{qk}]_{i,j}} v_{\text{new}, j}^T$$
 
    写成矩阵形式就是：
 
-   O = e<sup>G</sup> ⊙ (QS<sub>prev</sub>) + A<sub>qk</sub>V<sub>new</sub>
+   $$O = e^G \odot (Q S_{\text{prev}}) + A_{qk} V_{\text{new}}$$
 
-   其中 A<sub>qk</sub> 是带因果下三角掩码（i ≥ j）和衰减权重的 QK<sup>T</sup>。
+   其中 $A_{qk}$ 是带因果下三角掩码（$i \ge j$）和衰减权重的 $Q K^T$。
 
 ### 1.3 单 Chunk 完整数学计算依赖图
 
@@ -196,6 +187,7 @@ flowchart TD
     G7 --> Snext
     G5 --> Out["Output = exp(G) * (Q @ S_prev) + Intra"]
     G8 --> Out
+
 ```
 
 ## 二、硬件设计与tilelang核心原语
@@ -262,7 +254,7 @@ flowchart LR
 | `with T.Scope("C"):` / `with T.Scope("V"):`         | 异构核作用域      | 同一份代码里，“C” 块只编译给 Cube 核执行，“V” 块只编译给 Vector 核执行，两者**同时异步跑** |
 | `T.alloc_L1 / alloc_L0C / alloc_ub`                 | 片上内存申请      | 在硬件 SRAM 上划出固定大小的临时数组（容量有限，必须精打细算） |
 | `T.copy(src, dst)`                                  | 硬件 DMA 搬运     | 触发对应通道搬运数据（GM→L1 用 MTE2，L0C→GM 用 Fixpipe，UB→GM 用 MTE3） |
-| `T.gemm_v0(A, B, C, ..., kL0Size=...)`              | Cube 矩阵乘       | 在 Cube 核上算 C = A × B；`init=True` 表示覆盖写入不累加旧值；`kL0Size` 控制 L0A/L0B 切块大小 |
+| `T.gemm_v0(A, B, C, ..., kL0Size=...)`              | Cube 矩阵乘       | 在 Cube 核上算 $C = A \times B$；`init=True` 表示覆盖写入不累加旧值；`kL0Size` 控制 L0A/L0B 切块大小 |
 | `for i, j in T.Parallel(M, N):`                     | 向量化并行循环    | 告诉编译器这个循环没有前后依赖，自动生成昇腾 Vector 向量指令整块并行算 |
 | `for r in T.serial(N):`                             | 严格串行循环      | 有前后依赖（如累加前缀和、逐行求逆），必须按顺序一步步执行   |
 | `T.set_cross_flag("FIX", 4)`                        | Cube 发同步信号   | Cube 通知 Vector：“我通过 Fixpipe 往 GM 写完数据了，4 号灯亮！” |
@@ -289,10 +281,10 @@ v_offset = (cid % value_blocks) * block_v # 负责 Value 维度的哪一段列 [
 
 - **按 `num_heads` 切**：不同注意力头之间完全独立，天然并行。
 - **按 `v_dim` 切成 `block_v`（64 或 32）**：
-  - 观察 GDN 公式，状态矩阵 S ∈ ℝ<sup>d<sub>k</sub> × d<sub>v</sub></sup> 的每一列（对应 d<sub>v</sub> 的不同维度）在计算中彼此完全独立
-  - 把 d<sub>v</sub> 切细后，一方面增加了总 `blocks` 数量以喂饱昇腾的多颗核心，另一方面把 `state_ub` 和 `out_l0` 的体积缩小，防止撑爆片上 SRAM。
+  - 观察 GDN 公式，状态矩阵 $S \in \mathbb{R}^{d_k \times d_v}$ 的每一列（对应 $d_v$ 的不同维度）在计算中彼此完全独立
+  - 把 $d_v$ 切细后，一方面增加了总 `blocks` 数量以喂饱昇腾的多颗核心，另一方面把 `state_ub` 和 `out_l0` 的体积缩小，防止撑爆片上 SRAM。
 - **为什么不切 `tokens`？**
-  - 因为第 c 个 Chunk 的输入状态 S<sub>prev</sub> 是第 c−1 个 Chunk 的输出。所以必须让**同一个 `cid` 核串行循环完所有 Chunk**（`for ci in T.serial(T.ceildiv(tokens, chunk))`）。
+  - 因为第 $c$ 个 Chunk 的输入状态 $S_{\text{prev}}$ 是第 $c-1$ 个 Chunk 的输出。所以必须让**同一个 `cid` 核串行循环完所有 Chunk**（`for ci in T.serial(T.ceildiv(tokens, chunk))`）。
   - **巨大红利**：隐藏状态 `state_ub` 在循环开始前从 GM 读入 UB 一次，整个序列算完之前**永远常驻在 UB 里**，不需要每个 Chunk 都去读写全局 `State`
 
 ### 3.2 组内分工：两个 Vector 核（`vid=0` 和 `vid=1`）怎么配合？
@@ -324,18 +316,18 @@ flowchart TD
 
 | **Workspace 张量** | **槽位索引** | **形状（单个 block）** | **阶段 1–3 存什么？**                  | **阶段 4–5 复用存什么？**                         | **生产者 → 消费者**            |
 | ------------------ | ------------ | ---------------------- | -------------------------------------- | ------------------------------------------------- | ------------------------------ |
-| **`Matrices`**     | `[0]`        | `[64, 64]`             | KK<sup>T</sup>                         | （不再使用）                                      | Cube → Vector 0                |
-|                    | `[1]`        | `[64, 64]`             | A<sub>inv</sub> = (I+L)<sup>−1</sup>   | （不再使用）                                      | Vector 0 → Cube                |
-|                    | `[2]`        | `[64, 64]`             | QK<sup>T</sup>                         | （不再使用）                                      | Cube → Vector 0                |
-|                    | `[3]`        | `[64, 64]`             | （未使用）                             | 因果衰减后的 A<sub>qk</sub>                       | Vector 0 → Cube                |
-| **`TokenK`**       | `[0]`        | `[64, k_dim]`          | K<sub>scaled</sub> = βe<sup>G</sup>K   | **复用覆盖**：K̃ = e<sup>G<sub>63</sub>−G</sup>K  | Vector 0/1 → Cube              |
-|                    | `[1]`        | `[64, k_dim]`          | W = A<sub>inv</sub>K<sub>scaled</sub>  | （不再使用）                                      | Cube → Cube（借道 GM 倒回 L1） |
-| **`TokenV`**       | `[0]`        | `[64, block_v]`        | V<sub>scaled</sub> = βV                | **复用覆盖**：V<sub>new</sub> = U − WS<sub>prev</sub> | Vector 0/1 → Cube              |
-|                    | `[1]`        | `[64, block_v]`        | U = A<sub>inv</sub>V<sub>scaled</sub>  | （不再使用）                                      | Cube → Vector 0/1              |
-|                    | `[2]`        | `[64, block_v]`        | WS<sub>prev</sub>                      | **复用覆盖**：A<sub>qk</sub>V<sub>new</sub>（块内输出） | Cube → Vector 0/1              |
-|                    | `[3]`        | `[64, block_v]`        | QS<sub>prev</sub>（块间基础输出）      | （保留到阶段 5 合并输出）                         | Cube → Vector 0/1              |
-| **`StateWs`**      | `[0]`        | `[k_dim, block_v]`     | 块入口状态 S<sub>prev</sub>            | （不再使用）                                      | Vector 0/1 → Cube              |
-|                    | `[1]`        | `[k_dim, block_v]`     | （未使用）                             | 状态增量 ΔS = K̃<sup>T</sup>V<sub>new</sub>        | Cube → Vector 0/1              |
+| **`Matrices`**     | `[0]`        | `[64, 64]`             | $K K^T$                                | （不再使用）                                      | Cube → Vector 0                |
+|                    | `[1]`        | `[64, 64]`             | $A_{\text{inv}} = (I+L)^{-1}$          | （不再使用）                                      | Vector 0 → Cube                |
+|                    | `[2]`        | `[64, 64]`             | $Q K^T$                                | （不再使用）                                      | Cube → Vector 0                |
+|                    | `[3]`        | `[64, 64]`             | （未使用）                             | 因果衰减后的 $A_{qk}$                             | Vector 0 → Cube                |
+| **`TokenK`**       | `[0]`        | `[64, k_dim]`          | $K_{\text{scaled}} = \beta e^G K$      | **复用覆盖**：$\tilde{K} = e^{G_{63}-G} K$        | Vector 0/1 → Cube              |
+|                    | `[1]`        | `[64, k_dim]`          | $W = A_{\text{inv}} K_{\text{scaled}}$ | （不再使用）                                      | Cube → Cube（借道 GM 倒回 L1） |
+| **`TokenV`**       | `[0]`        | `[64, block_v]`        | $V_{\text{scaled}} = \beta V$          | **复用覆盖**：$V_{\text{new}} = U - WS$           | Vector 0/1 → Cube              |
+|                    | `[1]`        | `[64, block_v]`        | $U = A_{\text{inv}} V_{\text{scaled}}$ | （不再使用）                                      | Cube → Vector 0/1              |
+|                    | `[2]`        | `[64, block_v]`        | $W S_{\text{prev}}$                    | **复用覆盖**：$A_{qk} V_{\text{new}}$（块内输出） | Cube → Vector 0/1              |
+|                    | `[3]`        | `[64, block_v]`        | $Q S_{\text{prev}}$（块间基础输出）    | （保留到阶段 5 合并输出）                         | Cube → Vector 0/1              |
+| **`StateWs`**      | `[0]`        | `[k_dim, block_v]`     | 块入口状态 $S_{\text{prev}}$           | （不再使用）                                      | Vector 0/1 → Cube              |
+|                    | `[1]`        | `[k_dim, block_v]`     | （未使用）                             | 状态增量 $\Delta S = \tilde{K}^T V_{\text{new}}$  | Cube → Vector 0/1              |
 
 > **细心观察 `TokenK[1]`**：Cube 算出 `w_l0` 后先写到 `TokenK[1]`（GM），紧接着下一行又从 `TokenK[1]` 读进 `w_l1`（L1）。为什么不直接 `L0C -> L1`？因为昇腾硬件上 L0C 的输出通道 Fixpipe 主要是写回 GM（或特定支持路径），借道 GM（命中 L2）是最通用、最稳妥的数据格式转换方式（从 L0C 的分形累加格式转回标准行主序供下一轮 GEMM 作为左矩阵输入）。
 
@@ -344,14 +336,14 @@ flowchart TD
 代码里藏着 3 个和昇腾硬件强相关的数字约束，如果看不明白，改参数时很容易直接编译失败或运行时崩溃：
 
 1. **为什么 `value_heads` 和 `key_dim` 必须是 16 的倍数？**
-   - 昇腾 Cube 矩阵乘的基本硬件分形块（Fractal）是 16 × 16；同时 DMA 搬运要求按字节对齐（通常 32B/64B）。FP32 每个元素占 4 字节，16 × 4B = 64B 刚好对齐。
+   - 昇腾 Cube 矩阵乘的基本硬件分形块（Fractal）是 $16 \times 16$；同时 DMA 搬运要求按字节对齐（通常 32B/64B）。FP32 每个元素占 4 字节，$16 \times 4\text{B} = 64\text{B}$ 刚好对齐。
    - 代码里有个超绝的避坑写法：想读单个标量 `Decay[t0 + r, head]` 时，**没有**直接 `T.copy` 1 个数，而是把整行 `Decay[t0 + r, 0]`（共 `num_heads` 个数，保证是 16 的倍数即 64B 对齐）搬进 `gate_row_ub`，再从 UB 里取 `gate_row_ub[head]`
 2. **为什么 `l0_k_tile = min(64, k_dim)`？**
    - Cube 内部有 L0A 和 L0B 两个输入缓存，为了隐藏数据搬运延迟会开启 **Ping-Pong 双缓冲**（容量砍半）。默认配置是针对 FP16（2 字节）设 K 轴切块 128；本算子全程用 FP32（4 字节），元素体积翻倍，所以必须把 `kL0Size` 降到 `64`，否则 L0A/L0B 会直接 OOM（内存溢出）。
 3. **为什么不针对最后一个不足 64 行的“尾块”重写逻辑？**
    - 假设 `tokens = 70`，第 2 个 Chunk 的有效行只有 6 行（64~69），后面 58 行越界了。
-   - 代码采用“数学单位元填充法”：对越界行设 g = 0, β = 0，并且把 `k_ub`、`value_ub` 预先 `T.tile.fill(..., 0.0)` 清零。
-   - 效果验证：g = 0 ⟹ e<sup>0</sup> = 1（状态不衰减），β = 0 且 K, V = 0 ⟹ ΔS = 0（状态不改变）。这样 Cube 核永远都在跑最规整、最高效的 64 × 64 矩阵乘，完全不需要为尾块写分支
+   - 代码采用“数学单位元填充法”：对越界行设 $g = 0, \beta = 0$，并且把 `k_ub`、`value_ub` 预先 `T.tile.fill(..., 0.0)` 清零。
+   - 效果验证：$g = 0 \implies e^0 = 1$（状态不衰减），$\beta = 0$ 且 $K, V = 0 \implies \Delta S = 0$（状态不改变）。这样 Cube 核永远都在跑最规整、最高效的 $64 \times 64$ 矩阵乘，完全不需要为尾块写分支
 
 ## 四、 核内执行全流程：Cube 与 Vector 的 5 阶段同步流水线
 
@@ -439,9 +431,9 @@ sequenceDiagram
 
 ### 4.2 逐阶段伪代码详解（特别是“UB 内向量化求逆”）
 
-下面把核心代码翻译成极易理解的伪代码，并重点把源码中最晦涩的**阶段二：矩阵求逆**用 4 × 4 具体例子彻底掰开讲透。
+下面把核心代码翻译成极易理解的伪代码，并重点把源码中最晦涩的**阶段二：矩阵求逆**用 $4 \times 4$ 具体例子彻底掰开讲透。
 
-#### 阶段一：并行重叠（Cube 算 KK<sup>T</sup>，Vector 备料）
+#### 阶段一：并行重叠（Cube 算 $K K^T$，Vector 备料）
 
 ```python
 # === Cube 侧 ===
@@ -483,7 +475,7 @@ store(v_half * beta[token_offset : token_offset+32, None], TokenV[0, token_offse
 store(state_ub, StateWs[0, key_offset:])
 ```
 
-#### 阶段二（重难点深挖）：如何在 UB 内用向量化前向代换求 (I + L)<sup>−1</sup>？
+#### 阶段二（重难点深挖）：如何在 UB 内用向量化前向代换求 $(I + L)^{-1}$？
 
 先看源码，第一眼绝对会看懵：
 
@@ -503,66 +495,61 @@ for i, j in T.Parallel(chunk, chunk):
     l_ub[i, j] = T.if_then_else(i == j, 1.0 - l_ub[i, j], 0.0 - l_ub[i, j])
 ```
 
-**别慌！用数学定义 + 一个 4 × 4 的具体小矩阵手推一遍，包你秒懂。**
+**别慌！用数学定义 + 一个 $4 \times 4$ 的具体小矩阵手推一遍，包你秒懂。**
 
-我们要找一个下三角矩阵 A，满足 (I + L)A = I。
+我们要找一个下三角矩阵 $A$，满足 $(I + L) A = I$。
 
-把 A 写成 A = I − M（其中 M 也是严格下三角矩阵，即对角线和上三角全为 0）。代入 (I + L)(I − M) = I 展开：
+把 $A$ 写成 $A = I - M$（其中 $M$ 也是严格下三角矩阵，即对角线和上三角全为 0）。代入 $(I + L)(I - M) = I$ 展开：
 
-I + L − M − LM = I ⟹ M = L − LM
+$$I + L - M - L M = I \quad \Longrightarrow \quad M = L - L M$$
 
-看看矩阵乘法 LM 的第 i 行、第 k 列（其中 i &gt; k）是什么：
+看看矩阵乘法 $L M$ 的第 $i$ 行、第 $k$ 列（其中 $i \gt k$）是什么：
 
-M<sub>i,k</sub> = L<sub>i,k</sub> − ∑<sub>j=0</sub><sup>C−1</sup> L<sub>i,j</sub>M<sub>j,k</sub>
+$$M_{i, k} = L_{i, k} - \sum_{j=0}^{C-1} L_{i, j} M_{j, k}$$
 
-注意因为 L 和 M 都是**严格下三角**的：
+注意因为 $L$ 和 $M$ 都是**严格下三角**的：
 
-- L<sub>i,j</sub> 只有在 j &lt; i 时才非零；
-- M<sub>j,k</sub> 只有在 j &gt; k 时才非零。
-- 所以上面的求和其实只用到 **已经算好的前几行 M<sub>j,:</sub>（j &lt; i）**！这意味着我们可以**从上到下逐行原地更新 `l_ub`，把 L 一行一行直接变成 M**！
+- $L_{i, j}$ 只有在 $j \lt i$ 时才非零；
+- $M_{j, k}$ 只有在 $j \gt k$ 时才非零。
+- 所以上面的求和其实只用到 **已经算好的前几行 $M_{j, :}$（$j \lt i$）**！这意味着我们可以**从上到下逐行原地更新 `l_ub`，把 $L$ 一行一行直接变成 $M$**！
 
-##### 用 4 × 4 矩阵手动走一遍代码：
+##### 用 $4 \times 4$ 矩阵手动走一遍代码：
 
-初始时 `l_ub` 存着 L：
+初始时 `l_ub` 存着 $L$：
 
-```
-L = ⎡  0    0    0    0  ⎤
-    ⎢ L10   0    0    0  ⎥
-    ⎢ L20  L21   0    0  ⎥
-    ⎣ L30  L31  L32   0  ⎦
-```
+$$L = \begin{pmatrix} 0 & 0 & 0 & 0 \\ L_{10} & 0 & 0 & 0 \\ L_{20} & L_{21} & 0 & 0 \\ L_{30} & L_{31} & L_{32} & 0 \end{pmatrix}$$
 
 - **为什么循环从 `i = 2` 开始？**
 
-  - 第 0 行全是 0，不用算（M<sub>0,:</sub> = 0）。
-  - 第 1 行只有一个元素 M<sub>1,0</sub> = L<sub>1,0</sub> − ∑L<sub>1,j</sub>M<sub>j,0</sub> = L<sub>1,0</sub> − 0 = L<sub>1,0</sub>，本来就等于 L<sub>1,0</sub>，也不用算！
+  - 第 0 行全是 0，不用算（$M_{0, :} = 0$）。
+  - 第 1 行只有一个元素 $M_{10} = L_{10} - \sum L_{1j} M_{j0} = L_{10} - 0 = L_{10}$，本来就等于 $L_{10}$，也不用算！
 
 - **`i = 2` 时**：
 
-  - `mul_ub[j, k] = l_ub[i, j] * l_ub[j, k]` 把第 2 行的每个数 L<sub>2j</sub> 广播乘以第 j 行 M<sub>j,:</sub>：
+  - `mul_ub[j, k] = l_ub[i, j] * l_ub[j, k]` 把第 2 行的每个数 $L_{2j}$ 广播乘以第 $j$ 行 $M_{j, :}$：
 
-    - j = 0 行乘 L<sub>20</sub>：全 0
-    - j = 1 行乘 L<sub>21</sub>：[L<sub>21</sub>L<sub>10</sub>, 0, 0, 0]
-    - j = 2, 3 行乘 0：全 0
+    - $j=0$ 行乘 $L_{20}$：全 0
+    - $j=1$ 行乘 $L_{21}$：$[L_{21} L_{10},\; 0,\; 0,\; 0]$
+    - $j=2,3$ 行乘 $0$：全 0
 
-  - `T.reduce_sum(mul_ub, red_ub, dim=0)` 沿列方向把 4 行加起来，得到向量 `red_ub` = [L<sub>21</sub>L<sub>10</sub>, 0, 0, 0]。
+  - `T.reduce_sum(mul_ub, red_ub, dim=0)` 沿列方向把 4 行加起来，得到向量 `red_ub` $= [L_{21} L_{10},\; 0,\; 0,\; 0]$。
 
   - 更新第 2 行：`l_ub[2, :] -= red_ub`，于是第 2 行变成：
 
-    M<sub>2,0</sub> = L<sub>2,0</sub> − L<sub>2,1</sub>L<sub>1,0</sub>,　　M<sub>2,1</sub> = L<sub>2,1</sub>
+    $$M_{20} = L_{20} - L_{21} L_{10}, \qquad M_{21} = L_{21}$$
 
 - **`i = 3` 时**：
 
   - 同理，`red_ub` 算出第 3 行乘以已经更新好的第 1、2 行之和：
-    - `red_ub[0]` = L<sub>3,1</sub>M<sub>1,0</sub> + L<sub>3,2</sub>M<sub>2,0</sub> = L<sub>3,1</sub>L<sub>1,0</sub> + L<sub>3,2</sub>(L<sub>2,0</sub> − L<sub>2,1</sub>L<sub>1,0</sub>)
-    - `red_ub[1]` = L<sub>3,2</sub>M<sub>2,1</sub> = L<sub>3,2</sub>L<sub>2,1</sub>
-  - 更新第 3 行后，`l_ub` 整体已经完全变成了 M！
+    - `red_ub[0]` $= L_{31} M_{10} + L_{32} M_{20} = L_{31} L_{10} + L_{32} (L_{20} - L_{21} L_{10})$
+    - `red_ub[1]` $= L_{32} M_{21} = L_{32} L_{21}$
+  - 更新第 3 行后，`l_ub` 整体已经完全变成了 $M$！
 
-- **最后一步**：按 A = I − M，执行 `i == j ? 1.0 - l_ub[i, j] : 0.0 - l_ub[i, j]`（对角线原本是 0，减完变 1；下三角取负），得到精确的 A<sub>inv</sub> = (I + L)<sup>−1</sup>！
+- **最后一步**：按 $A = I - M$，执行 `i == j ? 1.0 - l_ub[i, j] : 0.0 - l_ub[i, j]`（对角线原本是 0，减完变 1；下三角取负），得到精确的 $A_{\text{inv}} = (I + L)^{-1}$！
 
 **为什么不写三层标量循环 `(i, j, k)` 而要浪费一半计算乘 0？**
 
-在昇腾 Vector 核上，标量循环极慢，而整块 64 × 64 矩阵的向量乘加 + `reduce_sum` 可以瞬间跑满向量指令流水线！**用冗余算力换极致的向量化并行度**，是写 NPU/GPU 底层算子的核心思想。
+在昇腾 Vector 核上，标量循环极慢，而整块 $64 \times 64$ 矩阵的向量乘加 + `reduce_sum` 可以瞬间跑满向量指令流水线！**用冗余算力换极致的向量化并行度**，是写 NPU/GPU 底层算子的核心思想。
 
 #### 阶段三：Cube 核 5 连发 GEMM（最大化计算密度）
 
@@ -595,7 +582,7 @@ signal_cube_to_vec(flag=1)                   # 一口气打包通知 Vector！
 
 > **精妙细节**：注意 `q_l1` 和 `k_l1` 是阶段一加载进 L1 的，一直保留到阶段三的 GEMM 5 和 GEMM 6，**避免了重复从 GM 读取 `Query` 和 `Key`**！
 
-#### 阶段四：因果掩码 + 算出 V<sub>new</sub> 和 K̃
+#### 阶段四：因果掩码 + 算出 $V_{\text{new}}$ 和 $\tilde{K}$
 
 ```python
 # === Vector 侧 ===
@@ -690,9 +677,9 @@ flowchart TD
 
 ## 六、 算子设计要点总结
 
-1. **算法先“矩阵化”**：在 NPU 上，能转成 GEMM 扔给 Cube 核的，绝不用 Vector 核硬算；哪怕需要额外做一次 64 × 64 的小矩阵求逆，只要能把后面大维度的计算变成 8 个大 GEMM，就血赚。
+1. **算法先“矩阵化”**：在 NPU 上，能转成 GEMM 扔给 Cube 核的，绝不用 Vector 核硬算；哪怕需要额外做一次 $64 \times 64$ 的小矩阵求逆，只要能把后面大维度的计算变成 8 个大 GEMM，就血赚。
 2. **看清 1C2V 边界**：Cube 只做 `gemm_v0`，Vector 做所有非矩阵运算；两者靠 GM Workspace + `set_cross_flag / wait_cross_flag` 接力。
 3. **跨核并行藏延迟**：像阶段一那样，在 Cube 跑第一个 GEMM 的同时让 Vector 同步准备下一阶段的素材，把双方串行等待的气泡压缩到最小。
 4. **能常驻 UB 的绝不回写 GM**：`state_ub` 在两个 Vector 核的 UB 中常驻整个序列循环，大幅削减了 HBM 读写带宽压力。
-5. **用数学单位元消灭尾块分支**：通过填 `0.0` 和设 `g=0, beta=0`，让不定长的最后一块变成规整的 64 × 64 计算，保持硬件满血流水。
+5. **用数学单位元消灭尾块分支**：通过填 `0.0` 和设 `g=0, beta=0`，让不定长的最后一块变成规整的 $64 \times 64$ 计算，保持硬件满血流水。
 6. **时刻敬畏硬件对齐与片上容量**：FP32 下关注 64 字节对齐（16 元素）、`kL0Size` 减半防止 L0 双缓冲溢出，以及善用 Workspace 槽位复用。
