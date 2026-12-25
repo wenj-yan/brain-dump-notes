@@ -52,6 +52,12 @@ function normalizeDate(value: unknown): string {
   return Number.isNaN(date.getTime()) ? '' : date.toISOString().slice(0, 10)
 }
 
+/** 解析文章或卡片日期：优先 frontmatter，其次 git 首次提交，最后文件修改时间 */
+export function resolveDate(value: unknown, url: string): string {
+  const file = sourceFile(url)
+  return normalizeDate(value) || gitDate(file) || fileDate(file)
+}
+
 /** 从正文里抽一段纯文本摘要（跳过标题、代码块、HTML 标签行） */
 function excerpt(src: string, limit = 145): string {
   const lines = src.replace(/\r/g, '').replace(/^---[\s\S]*?\n---\n/, '').split('\n')

@@ -9,9 +9,18 @@ export default withMermaid(defineConfig({
   base,
   lastUpdated: true,
   markdown: { math: true },
+  vite: {
+    optimizeDeps: {
+      include: ['mermaid', 'fastdom'],
+    },
+  },
   themeConfig: {
-    nav: [{ text: '首页', link: '/' }],
+    nav: [
+      { text: '首页', link: '/' },
+      { text: '知识卡片', link: '/cards/' },
+    ],
     sidebar: {
+      '/cards/': [],
       '/': [
         {
           text: 'profiling',
