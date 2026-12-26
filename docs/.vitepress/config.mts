@@ -91,6 +91,7 @@ export default withMermaid(defineConfig({
               items: [
                 { text: 'Gated DeltaNet Decode 算子解析', link: '/notes/operator/tilelang/fused_recurrent_gated_delta_rule' },
                 { text: '分块并行GDN算子的严格数学原理与TileLang 工程实现', link: '/notes/operator/tilelang/chunk_parallel_gdn' },
+                { text: 'Qwen4 QSA 解析与融合算子设计', link: '/notes/operator/tilelang/qwen4-qsa' },
               ]
             }
           ],
